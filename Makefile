@@ -10,6 +10,43 @@ MODELS_DIR ?= models
 # directory from `make download-model` - the latter never touches the
 # network. See design/decisions.md for why.
 
+# uv only discovers pyenv-managed interpreters via PATH (pyenv shims), which
+# most pyenv installs don't put there unless `pyenv init` is wired into the
+# shell rc. Point uv straight at the pyenv-installed interpreter instead of
+# requiring that global shell setup - but only if it's actually installed
+# (`make install-python`), so a missing interpreter still fails with uv's own
+# clear error rather than a bogus UV_PYTHON path.
+PY_VERSION := $(shell cat .python-version 2>/dev/null)
+PYENV_PYTHON := $(shell pyenv root 2>/dev/null)/versions/$(PY_VERSION)/bin/python
+ifneq ($(wildcard $(PYENV_PYTHON)),)
+export UV_PYTHON := $(PYENV_PYTHON)
+endif
+
+.PHONY: sync
+sync: install-python
+	uv sync
+
+.PHONY: install-python
+install-python:
+	@PY_VERSION=$$(cat .python-version); \
+	ERR=$$(mktemp); \
+	if ! pyenv install --skip-existing "$$PY_VERSION" 2>"$$ERR"; then \
+		cat "$$ERR"; \
+		if grep -q "definition not found" "$$ERR"; then \
+			echo ""; \
+			echo "pyenv's bundled python-build doesn't know about $$PY_VERSION yet (stale package - on"; \
+			echo "Arch, check 'pacman -Qi pyenv' vs upstream). To fix, either:"; \
+			echo "  1. Update the pyenv package (e.g. sudo pacman -Syu pyenv), or"; \
+			echo "  2. Manually add the missing definition:"; \
+			echo "       mkdir -p \"\$$(pyenv root)/plugins/python-build/share/python-build\""; \
+			echo "       curl -fsSL https://raw.githubusercontent.com/pyenv/pyenv/master/plugins/python-build/share/python-build/$$PY_VERSION \\"; \
+			echo "         -o \"\$$(pyenv root)/plugins/python-build/share/python-build/$$PY_VERSION\""; \
+			echo "Then re-run: make install-python"; \
+		fi; \
+		rm -f "$$ERR"; exit 1; \
+	fi; \
+	rm -f "$$ERR"
+
 .PHONY: extract
 extract:
 	@if [ -z "$(INPUT)" ]; then \

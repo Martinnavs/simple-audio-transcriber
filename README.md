@@ -24,7 +24,7 @@ system), not assumed.
 ## Quick start
 
 ```bash
-uv sync                              # installs deps into .venv (Python 3.12, pinned - see .python-version)
+make sync                            # pyenv install the pinned Python version, then uv sync into .venv
 
 # Stage 1: extract audio from a video (any ffmpeg-readable container)
 make extract INPUT=lecture.mp4       # -> lecture.mka
