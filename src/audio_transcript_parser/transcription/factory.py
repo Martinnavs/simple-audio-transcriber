@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from .base import Transcriber
+from .dual_confidence_backend import DualConfidenceTranscriber
 from .faster_whisper_backend import FasterWhisperTranscriber
 
 _BACKENDS: dict[str, type[Transcriber]] = {
     "faster-whisper": FasterWhisperTranscriber,
+    "faster-whisper-dual": DualConfidenceTranscriber,
 }
 
 

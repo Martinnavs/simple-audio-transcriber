@@ -101,7 +101,12 @@ class FasterWhisperTranscriber(Transcriber):
         )
 
         segments = [
-            TranscriptSegment(start=segment.start, end=segment.end, text=segment.text.strip())
+            TranscriptSegment(
+                start=segment.start,
+                end=segment.end,
+                text=segment.text.strip(),
+                avg_logprob=segment.avg_logprob,
+            )
             for segment in segments_iter
         ]
 

@@ -20,6 +20,7 @@ import transcribe
 from audio_transcript_parser.extraction import extract
 from audio_transcript_parser.logging_setup import configure_logging
 from audio_transcript_parser.pipeline import run_pipeline
+from audio_transcript_parser.transcription.base import describe_model
 from audio_transcript_parser.transcription.factory import (
     create_transcriber,
     get_backend_class,
@@ -87,7 +88,6 @@ def main(argv: list[str] | None = None) -> int:
 
     audio_path = args.audio_output or args.video_path.with_suffix(".mka")
     output_path = args.output or args.video_path.with_suffix(".md")
-    model_label_name = Path(args.model).name if Path(args.model).is_dir() else args.model
 
     try:
         extract(args.video_path, audio_path)
@@ -95,11 +95,14 @@ def main(argv: list[str] | None = None) -> int:
         backend_cls = get_backend_class(args.backend)
         config = transcribe._build_config(backend_cls, args)
         transcriber = create_transcriber(args.backend, **config)
+        model_label = getattr(transcriber, "model_label", None) or (
+            f"{args.backend} ({describe_model(args.model)})"
+        )
         run_pipeline(
             audio_path,
             transcriber,
             output_path,
-            model_label=f"{args.backend} ({model_label_name})",
+            model_label=model_label,
         )
     except Exception:
         logger.exception("video-to-transcript failed")

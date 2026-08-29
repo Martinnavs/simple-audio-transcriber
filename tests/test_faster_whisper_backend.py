@@ -9,10 +9,11 @@ from audio_transcript_parser.transcription.faster_whisper_backend import FasterW
 
 
 class _FakeSegment:
-    def __init__(self, start: float, end: float, text: str) -> None:
+    def __init__(self, start: float, end: float, text: str, avg_logprob: float = -0.1) -> None:
         self.start = start
         self.end = end
         self.text = text
+        self.avg_logprob = avg_logprob
 
 
 class _FakeInfo:
@@ -89,6 +90,7 @@ def test_transcribe_maps_segments_and_strips_text(monkeypatch: pytest.MonkeyPatc
     result = transcriber.transcribe(audio_path)
 
     assert [s.text for s in result.segments] == ["hi", "there"]
+    assert [s.avg_logprob for s in result.segments] == [-0.1, -0.1]
     assert result.language == "en"
     assert result.duration == 5.0
 

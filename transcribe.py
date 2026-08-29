@@ -9,6 +9,7 @@ from pathlib import Path
 
 from audio_transcript_parser.logging_setup import configure_logging
 from audio_transcript_parser.pipeline import run_pipeline
+from audio_transcript_parser.transcription.base import describe_model
 from audio_transcript_parser.transcription.factory import (
     create_transcriber,
     get_backend_class,
@@ -149,17 +150,22 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging(args.verbose)
 
     output_path = args.output or args.audio_path.with_suffix(".md")
-    model_label_name = Path(args.model).name if Path(args.model).is_dir() else args.model
 
     try:
         backend_cls = get_backend_class(args.backend)
         config = _build_config(backend_cls, args)
         transcriber = create_transcriber(args.backend, **config)
+        # A backend can set its own model_label (e.g. DualConfidenceTranscriber,
+        # which has no single --model value to describe) - fall back to the
+        # generic "<backend> (<model>)" construction otherwise.
+        model_label = getattr(transcriber, "model_label", None) or (
+            f"{args.backend} ({describe_model(args.model)})"
+        )
         run_pipeline(
             args.audio_path,
             transcriber,
             output_path,
-            model_label=f"{args.backend} ({model_label_name})",
+            model_label=model_label,
         )
     except Exception:
         logger.exception("transcription failed")

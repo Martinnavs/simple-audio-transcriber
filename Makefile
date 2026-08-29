@@ -4,6 +4,7 @@ VOICE ?= en
 SPEED ?= 150
 OUTDIR ?= .tmp/demo
 MODELS_DIR ?= models
+CONVERT_QUANT ?= int8_float16
 
 # MODEL accepts either a preset size (small, tiny, ...) downloaded from
 # Hugging Face Hub on first use, or a path to a pre-downloaded model
@@ -80,6 +81,20 @@ demo:
 .PHONY: clean-demo
 clean-demo:
 	rm -rf $(OUTDIR)
+
+.PHONY: convert-model
+convert-model:
+	@if [ -z "$(CONVERT_MODEL)" ] || [ -z "$(CONVERT_OUTPUT)" ]; then \
+		echo 'Usage: make convert-model CONVERT_MODEL=LWobole/whisper-small-tagalog CONVERT_OUTPUT=models/faster-whisper-small-tagalog'; \
+		exit 1; \
+	fi
+	uv run --with torch --with transformers --with "ctranslate2>=4" -- \
+	    ct2-transformers-converter --model $(CONVERT_MODEL) --output_dir $(CONVERT_OUTPUT) \
+	    --copy_files tokenizer.json preprocessor_config.json --quantization $(CONVERT_QUANT)
+	@echo ""
+	@echo "Converted to $(CONVERT_OUTPUT)"
+	@echo "Use it as --opt model_a=$(CONVERT_OUTPUT) / --opt model_b=$(CONVERT_OUTPUT) with --backend faster-whisper-dual"
+	@echo "See design/converting-a-model.md for details."
 
 .PHONY: download-model
 download-model:
