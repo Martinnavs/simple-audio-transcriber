@@ -5,6 +5,14 @@ SPEED ?= 150
 OUTDIR ?= .tmp/demo
 MODELS_DIR ?= models
 CONVERT_QUANT ?= int8_float16
+DOWNSAMPLE_MAX_WIDTH ?= 1280
+DOWNSAMPLE_FPS ?= 10
+DOWNSAMPLE_CRF ?= 30
+DOWNSAMPLE_VIDEO_MAXRATE ?= 360k
+DOWNSAMPLE_VIDEO_BUFSIZE ?= 720k
+DOWNSAMPLE_AUDIO_BITRATE ?= 64k
+DUAL_MODEL_A ?= models/faster-whisper-small
+DUAL_MODEL_B ?= models/faster-whisper-small-tagalog
 
 # MODEL accepts either a preset size (small, tiny, ...) downloaded from
 # Hugging Face Hub on first use, or a path to a pre-downloaded model
@@ -54,7 +62,18 @@ extract:
 		echo 'Usage: make extract INPUT=path/to/video.mp4 [OUTPUT=path/to/audio.mka]'; \
 		exit 1; \
 	fi
-	uv run python -m audio_transcript_parser.extraction $(INPUT) $(OUTPUT)
+	uv run python -m audio_transcript_parser.extraction "$(INPUT)" $(if $(OUTPUT),"$(OUTPUT)")
+
+.PHONY: downsample
+downsample:
+	@if [ -z "$(INPUT)" ]; then \
+		echo 'Usage: make downsample INPUT=path/to/video.mp4 [OUTPUT=path/to/video-small.mp4]'; \
+		exit 1; \
+	fi
+	uv run python -m audio_transcript_parser.downsample "$(INPUT)" $(if $(OUTPUT),"$(OUTPUT)") \
+	    --max-width $(DOWNSAMPLE_MAX_WIDTH) --fps $(DOWNSAMPLE_FPS) --crf $(DOWNSAMPLE_CRF) \
+	    --video-maxrate $(DOWNSAMPLE_VIDEO_MAXRATE) --video-bufsize $(DOWNSAMPLE_VIDEO_BUFSIZE) \
+	    --audio-bitrate $(DOWNSAMPLE_AUDIO_BITRATE)
 
 .PHONY: video-to-transcript
 video-to-transcript:
@@ -62,7 +81,16 @@ video-to-transcript:
 		echo 'Usage: make video-to-transcript VIDEO=path/to/video.mp4 [MODEL=small] [DEVICE=auto]'; \
 		exit 1; \
 	fi
-	uv run python video_to_transcript.py $(VIDEO) --model $(MODEL) --device $(DEVICE)
+	uv run python video_to_transcript.py "$(VIDEO)" --model "$(MODEL)" --device "$(DEVICE)"
+
+.PHONY: dual-transcript
+dual-transcript:
+	@if [ -z "$(VIDEO)" ]; then \
+		echo 'Usage: make dual-transcript VIDEO=path/to/video.mp4 [DUAL_MODEL_A=models/faster-whisper-small] [DUAL_MODEL_B=models/faster-whisper-small-tagalog] [DEVICE=auto]'; \
+		exit 1; \
+	fi
+	uv run python video_to_transcript.py "$(VIDEO)" --backend faster-whisper-dual \
+	    --opt model_a=$(DUAL_MODEL_A) --opt model_b=$(DUAL_MODEL_B) --device "$(DEVICE)"
 
 .PHONY: demo
 demo:

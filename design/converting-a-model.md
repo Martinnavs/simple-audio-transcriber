@@ -42,6 +42,41 @@ model_a=<dir>` / `--opt model_b=<dir>` at it (see `faster-whisper-dual` in
 it as its own Kaggle Dataset for the GPU side, same as any pre-downloaded faster-whisper model
 (spec.md §8.2).
 
+## When the checkpoint has no `tokenizer.json`
+
+Verified against `LWobole/whisper-small-tagalog` (2026-09-01): `ct2-transformers-converter` needs
+`tokenizer.json` (the "fast" tokenizer format) to build its vocabulary spec — this is a hard
+requirement inside the converter itself, not just the `--copy_files` convenience list. Some
+published fine-tunes only ship the older `vocab.json`/`merges.txt`/`tokenizer_config.json` files
+(a "slow" tokenizer), and pointing `--model` straight at the HF repo id fails with:
+
+```
+ValueError: File tokenizer.json does not exist in model <repo-id>
+```
+
+Fix: materialize a local copy of the checkpoint with a generated `tokenizer.json`, then convert
+from that local directory instead of the repo id.
+
+```
+uv run --with torch --with transformers --with huggingface_hub -- python -c "
+from huggingface_hub import snapshot_download
+from transformers import AutoTokenizer
+
+local_dir = 'models/_tagalog-src'  # scratch checkout, delete after converting
+snapshot_download('LWobole/whisper-small-tagalog', local_dir=local_dir)
+AutoTokenizer.from_pretrained('LWobole/whisper-small-tagalog', use_fast=True).save_pretrained(local_dir)
+"
+uv run --with torch --with transformers --with "ctranslate2>=4" -- \
+    ct2-transformers-converter --model models/_tagalog-src --output_dir models/faster-whisper-small-tagalog \
+    --copy_files tokenizer.json preprocessor_config.json --quantization int8_float16
+```
+
+`AutoTokenizer.from_pretrained(..., use_fast=True)` auto-converts Whisper's BPE slow tokenizer
+(vocab.json + merges.txt) to the fast format in memory — no external tool needed — and
+`save_pretrained` writes the resulting `tokenizer.json` alongside the original files. This is
+checkpoint-specific: only needed when the source repo lacks `tokenizer.json` in the first place
+(check the repo's file list before assuming this step is required).
+
 ## Verifying the conversion worked
 
 ```
