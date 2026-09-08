@@ -89,6 +89,16 @@ def main(argv: list[str] | None = None) -> int:
     audio_path = args.audio_output or args.video_path.with_suffix(".mka")
     output_path = args.output or args.video_path.with_suffix(".md")
 
+    if audio_path == args.video_path:
+        logger.error(
+            "refusing to extract %s into itself (default audio output matches the input "
+            "path because it's already .mka) - pass --audio-output to pick a different "
+            "path, or if %s is already audio-only, run transcribe.py directly instead",
+            args.video_path,
+            args.video_path,
+        )
+        return 1
+
     try:
         extract(args.video_path, audio_path)
 
