@@ -26,21 +26,85 @@ system), not assumed.
 ```bash
 make sync                            # pyenv install the pinned Python version, then uv sync into .venv
 
+# Optional: shrink a large source video before doing anything else
+make downsample INPUT=lecture.mp4    # -> lecture-small.mp4, re-encoded (video + audio kept)
+
 # Stage 1: extract audio from a video (any ffmpeg-readable container)
 make extract INPUT=lecture.mp4       # -> lecture.mka
 
 # Stage 2: transcribe an audio file to Markdown
-uv run python transcribe.py lecture.mka --model small --device auto
+make transcribe AUDIO=lecture.mka MODEL=small DEVICE=auto
 
 # Or both, chained, for local/CPU dev (see caveat below)
-uv run python video_to_transcript.py lecture.mp4 --model tiny --device cpu
+make video-to-transcript VIDEO=lecture.mp4 MODEL=tiny DEVICE=cpu
 ```
+
+`make transcribe`/`video-to-transcript` are thin wrappers around `transcribe.py`/
+`video_to_transcript.py` — call the scripts directly if you want flags the Makefile doesn't
+forward (`--backend`, `--opt`, ...).
 
 `video_to_transcript.py` is a local convenience that runs both stages back-to-back on one
 machine — it does **not** replace the Kaggle handoff. For real GPU-speed transcription, run
 extraction locally and transcription on Kaggle as two separate steps; see
 [`design/kaggle-workflow.md`](design/kaggle-workflow.md) for the full walkthrough (uploading
 datasets, notebook setup, troubleshooting).
+
+### Shrinking large source videos
+
+`make downsample` re-encodes a video (libx264, VBV-capped CRF, downscaled resolution/fps, mono
+AAC audio) tuned for screen-recorded lectures — slides and little motion, not general video. It's
+a lossy size reduction, unlike `extract`'s stream-copy, so use it upstream of extraction, not
+instead of it. Defaults target ~200MB/hour; real screen recordings tend to land much smaller
+(~43MB/hour observed) since CRF dominates on low-motion content. Tune with `MAX_WIDTH`, `FPS`,
+`CRF`, `VIDEO_MAXRATE`, `VIDEO_BUFSIZE`, `AUDIO_BITRATE` (see the Makefile for defaults) if a
+source has more motion or needs a different size/quality tradeoff.
+
+```bash
+make downsample INPUT=lecture.mp4                  # -> lecture-small.mp4
+make downsample INPUT=lecture.mp4 OUTPUT=out.mp4    # explicit output path
+```
+
+### Transcribing bilingual/code-switched audio
+
+The default `faster-whisper` backend is single-language and will mistranscribe audio that
+switches between two languages mid-recording (e.g. Taglish lectures — Tagalog and English mixed
+in the same talk). `faster-whisper-dual` runs two models over the same audio (one per language)
+and fuses their output segment-by-segment, keeping whichever model was more confident
+(`avg_logprob`) for each speech span — see
+[`design/decisions.md`](design/decisions.md) ("Dual-model Taglish fusion") for why fusion is
+segment-level rather than word-level.
+
+```bash
+make dual-transcript VIDEO=lecture.mp4
+# equivalent to:
+uv run python video_to_transcript.py lecture.mp4 --backend faster-whisper-dual \
+    --opt model_a=models/faster-whisper-small --opt model_b=models/faster-whisper-small-tagalog \
+    --device auto
+```
+
+Both models need to already exist locally (`make download-model MODEL=small` for an
+off-the-shelf preset; `make convert-model` for a Hugging Face fine-tune that doesn't ship as a
+`faster-whisper`/CTranslate2 checkpoint — see
+[`design/converting-a-model.md`](design/converting-a-model.md)). Override which pair of models to
+use with `DUAL_MODEL_A`/`DUAL_MODEL_B`.
+
+### Running fully offline
+
+`make transcribe`/`video-to-transcript`/`dual-transcript` all accept `OFFLINE=1`, which does two
+things: passes `--offline` through to the CLI, and resolves a bare preset name (`MODEL=small`,
+`DUAL_MODEL_A=tagalog`, ...) to its local model directory by looking it up in
+[`models.env`](models.env) — so you don't have to spell out the full path on every invocation. A
+value that's already a path bypasses the lookup and is used as-is, offline or not.
+
+```bash
+make transcribe AUDIO=lecture.mka MODEL=small OFFLINE=1
+make dual-transcript VIDEO=lecture.mp4 DUAL_MODEL_A=small DUAL_MODEL_B=tagalog OFFLINE=1
+```
+
+`models.env` is a flat `MODEL_<NAME>=<path>` list (`MODEL_SMALL`, `MODEL_TAGALOG`, ...) committed
+to the repo — `make download-model`/`make convert-model` print the exact line to add once a model
+finishes downloading/converting. It's only consulted when `OFFLINE=1`; without it, a bare preset
+name behaves exactly as before (fetched from Hugging Face Hub / the local cache).
 
 No video/MP4 on hand? Try the audio-only demo instead:
 
@@ -52,15 +116,23 @@ make demo TEXT="whatever you want it to say"
 
 - **Format-agnostic extraction** — no per-container branching; any video `ffmpeg` can demux
   works, output is always `.mka` (Matroska audio) regardless of source codec.
+- **Video downsampling** — `make downsample` shrinks large screen-recorded source videos
+  (re-encode, not stream-copy) before extraction/transcription; see "Shrinking large source
+  videos" above.
 - **Backend-agnostic transcription CLI** — `--backend` dispatches through a factory; adding a new
   transcription engine doesn't require touching the CLI, extraction, or formatting code. See
   [`design/adding-a-backend.md`](design/adding-a-backend.md).
+- **Dual-model bilingual transcription** — `faster-whisper-dual` fuses two single-language models'
+  output by per-segment confidence, for code-switched audio a single model mistranscribes; see
+  "Transcribing bilingual/code-switched audio" above.
 - **Fail loud, not silent** — missing `ffmpeg`, unreadable audio, unrecoverable transcription
   errors all raise and exit non-zero. The one deliberate exception is `--device auto`'s
   cuda→cpu fallback on model load.
 - **Offline-friendly model loading** — `--model` accepts a local directory (via
   `make download-model`), which never touches the network — the actual fix for Kaggle
-  re-downloading model weights every fresh session.
+  re-downloading model weights every fresh session. `make transcribe`/`video-to-transcript`/
+  `dual-transcript OFFLINE=1` resolve preset names to their local directory automatically via
+  [`models.env`](models.env); see "Running fully offline" above.
 
 ## Development
 
@@ -78,6 +150,8 @@ Tests for extraction run real `ffmpeg` against tiny synthetic fixtures in `tests
 - [`design/decisions.md`](design/decisions.md) — why, alternatives considered, evidence.
 - [`design/adding-a-backend.md`](design/adding-a-backend.md) — steps + a worked example for
   registering a second transcription backend.
+- [`design/converting-a-model.md`](design/converting-a-model.md) — converting a Hugging Face
+  Whisper fine-tune to a CTranslate2 model `faster-whisper`/`faster-whisper-dual` can load.
 - [`design/kaggle-workflow.md`](design/kaggle-workflow.md) — step-by-step Kaggle runbook.
 
 ## Status

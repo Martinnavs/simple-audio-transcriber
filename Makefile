@@ -4,6 +4,8 @@ VOICE ?= en
 SPEED ?= 150
 OUTDIR ?= .tmp/demo
 MODELS_DIR ?= models
+MODELS_ENV ?= models.env
+OFFLINE ?=
 CONVERT_QUANT ?= int8_float16
 DOWNSAMPLE_MAX_WIDTH ?= 1280
 DOWNSAMPLE_FPS ?= 10
@@ -18,6 +20,12 @@ DUAL_MODEL_B ?= models/faster-whisper-small-tagalog
 # Hugging Face Hub on first use, or a path to a pre-downloaded model
 # directory from `make download-model` - the latter never touches the
 # network. See design/decisions.md for why.
+
+# OFFLINE=1 makes `transcribe`/`video-to-transcript`/`dual-transcript` pass
+# --offline through to the CLI AND resolve any bare MODEL/DUAL_MODEL_A/
+# DUAL_MODEL_B preset name (e.g. MODEL=small) to its local directory via
+# MODELS_ENV (see models.env, scripts/resolve-model.sh) - so those recipes
+# never touch the network. A value that's already a path bypasses lookup.
 
 # uv only discovers pyenv-managed interpreters via PATH (pyenv shims), which
 # most pyenv installs don't put there unless `pyenv init` is wired into the
@@ -75,22 +83,40 @@ downsample:
 	    --video-maxrate $(DOWNSAMPLE_VIDEO_MAXRATE) --video-bufsize $(DOWNSAMPLE_VIDEO_BUFSIZE) \
 	    --audio-bitrate $(DOWNSAMPLE_AUDIO_BITRATE)
 
+.PHONY: transcribe
+transcribe:
+	@if [ -z "$(AUDIO)" ]; then \
+		echo 'Usage: make transcribe AUDIO=path/to/audio.mka [MODEL=small] [DEVICE=auto] [OFFLINE=1]'; \
+		exit 1; \
+	fi
+	@OFFLINE_FLAG=""; \
+	if [ -n "$(OFFLINE)" ]; then OFFLINE_FLAG="--offline"; fi; \
+	MODEL_PATH=$$(scripts/resolve-model.sh "$(MODEL)" "$(MODELS_ENV)" "$(OFFLINE)"); \
+	uv run python transcribe.py "$(AUDIO)" --model "$$MODEL_PATH" --device "$(DEVICE)" $$OFFLINE_FLAG
+
 .PHONY: video-to-transcript
 video-to-transcript:
 	@if [ -z "$(VIDEO)" ]; then \
-		echo 'Usage: make video-to-transcript VIDEO=path/to/video.mp4 [MODEL=small] [DEVICE=auto]'; \
+		echo 'Usage: make video-to-transcript VIDEO=path/to/video.mp4 [MODEL=small] [DEVICE=auto] [OFFLINE=1]'; \
 		exit 1; \
 	fi
-	uv run python video_to_transcript.py "$(VIDEO)" --model "$(MODEL)" --device "$(DEVICE)"
+	@OFFLINE_FLAG=""; \
+	if [ -n "$(OFFLINE)" ]; then OFFLINE_FLAG="--offline"; fi; \
+	MODEL_PATH=$$(scripts/resolve-model.sh "$(MODEL)" "$(MODELS_ENV)" "$(OFFLINE)"); \
+	uv run python video_to_transcript.py "$(VIDEO)" --model "$$MODEL_PATH" --device "$(DEVICE)" $$OFFLINE_FLAG
 
 .PHONY: dual-transcript
 dual-transcript:
 	@if [ -z "$(VIDEO)" ]; then \
-		echo 'Usage: make dual-transcript VIDEO=path/to/video.mp4 [DUAL_MODEL_A=models/faster-whisper-small] [DUAL_MODEL_B=models/faster-whisper-small-tagalog] [DEVICE=auto]'; \
+		echo 'Usage: make dual-transcript VIDEO=path/to/video.mp4 [DUAL_MODEL_A=models/faster-whisper-small] [DUAL_MODEL_B=models/faster-whisper-small-tagalog] [DEVICE=auto] [OFFLINE=1]'; \
 		exit 1; \
 	fi
+	@OFFLINE_FLAG=""; \
+	if [ -n "$(OFFLINE)" ]; then OFFLINE_FLAG="--offline"; fi; \
+	MODEL_A_PATH=$$(scripts/resolve-model.sh "$(DUAL_MODEL_A)" "$(MODELS_ENV)" "$(OFFLINE)"); \
+	MODEL_B_PATH=$$(scripts/resolve-model.sh "$(DUAL_MODEL_B)" "$(MODELS_ENV)" "$(OFFLINE)"); \
 	uv run python video_to_transcript.py "$(VIDEO)" --backend faster-whisper-dual \
-	    --opt model_a=$(DUAL_MODEL_A) --opt model_b=$(DUAL_MODEL_B) --device "$(DEVICE)"
+	    --opt model_a=$$MODEL_A_PATH --opt model_b=$$MODEL_B_PATH --device "$(DEVICE)" $$OFFLINE_FLAG
 
 .PHONY: demo
 demo:
@@ -123,6 +149,9 @@ convert-model:
 	@echo "Converted to $(CONVERT_OUTPUT)"
 	@echo "Use it as --opt model_a=$(CONVERT_OUTPUT) / --opt model_b=$(CONVERT_OUTPUT) with --backend faster-whisper-dual"
 	@echo "See design/converting-a-model.md for details."
+	@echo ""
+	@echo "To use it via OFFLINE=1 (e.g. make dual-transcript DUAL_MODEL_A=<name> OFFLINE=1), add to $(MODELS_ENV):"
+	@echo "  MODEL_<NAME>=$(CONVERT_OUTPUT)"
 
 .PHONY: download-model
 download-model:
@@ -133,3 +162,6 @@ download-model:
 	@echo "  make demo TEXT=\"...\" MODEL=$(MODELS_DIR)/faster-whisper-$(MODEL)"
 	@echo "  uv run python transcribe.py audio.wav --model $(MODELS_DIR)/faster-whisper-$(MODEL)"
 	@echo "Upload this directory as its own Kaggle Dataset to reuse it across Kaggle sessions."
+	@echo ""
+	@echo "To use it via OFFLINE=1 (e.g. make transcribe MODEL=$(MODEL) OFFLINE=1), add to $(MODELS_ENV):"
+	@echo "  MODEL_$$(echo $(MODEL) | tr '[:lower:]-' '[:upper:]_')=$(MODELS_DIR)/faster-whisper-$(MODEL)"

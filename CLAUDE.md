@@ -85,12 +85,18 @@ decision there without reading its rationale first.
 
 ```
 uv sync                          # install deps into .venv (Python 3.12 via pyenv)
+make downsample INPUT=video.mp4  # optional: shrink a large screen-recording before extraction
 make extract INPUT=video.mp4     # ffmpeg stream-copy -> <video>.mka (also takes .mkv, etc.)
+make transcribe AUDIO=audio.mka  # audio -> transcript only
 make video-to-transcript VIDEO=video.mp4   # extract + transcribe chained, local CPU/dev path
+make dual-transcript VIDEO=video.mp4       # extract + transcribe with faster-whisper-dual (bilingual/code-switched audio)
 uv run pytest                    # fast mocked tests (~0.1s, no model/network)
 uv run pytest -m slow            # + real end-to-end test against faster-whisper (tiny model, CPU)
 make demo TEXT="..."             # espeak-ng -> ffmpeg -> transcribe.py, no MP4/audio file needed
 make download-model MODEL=small  # pre-fetch a model to models/faster-whisper-small/ for offline/Kaggle use
+make convert-model CONVERT_MODEL=... CONVERT_OUTPUT=...  # HF Whisper fine-tune -> faster-whisper/CTranslate2
+# add OFFLINE=1 to transcribe/video-to-transcript/dual-transcript to force local-only model
+# loading, resolving MODEL/DUAL_MODEL_A/DUAL_MODEL_B preset names via models.env
 ```
 
 ## Known gaps (not oversights — just not done yet; don't silently "fix" without discussing)
