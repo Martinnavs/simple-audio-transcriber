@@ -13,6 +13,7 @@ DOWNSAMPLE_CRF ?= 30
 DOWNSAMPLE_VIDEO_MAXRATE ?= 360k
 DOWNSAMPLE_VIDEO_BUFSIZE ?= 720k
 DOWNSAMPLE_AUDIO_BITRATE ?= 64k
+TRIM_SUFFIX ?= -trimmed
 DUAL_MODEL_A ?= models/faster-whisper-small
 DUAL_MODEL_B ?= models/faster-whisper-small-tagalog
 
@@ -82,6 +83,16 @@ downsample:
 	    --max-width $(DOWNSAMPLE_MAX_WIDTH) --fps $(DOWNSAMPLE_FPS) --crf $(DOWNSAMPLE_CRF) \
 	    --video-maxrate $(DOWNSAMPLE_VIDEO_MAXRATE) --video-bufsize $(DOWNSAMPLE_VIDEO_BUFSIZE) \
 	    --audio-bitrate $(DOWNSAMPLE_AUDIO_BITRATE)
+
+.PHONY: trim
+trim:
+	@if [ -z "$(INPUT)" ] || { [ -z "$(START)" ] && [ -z "$(END)" ]; }; then \
+		echo 'Usage: make trim INPUT=path/to/video.mp4 [START=27:00] [END=1:30:00] [OUTPUT=path/to/out.mp4] [TRIM_SUFFIX=-trimmed]'; \
+		exit 1; \
+	fi
+	uv run python -m audio_transcript_parser.trim "$(INPUT)" $(if $(OUTPUT),"$(OUTPUT)") \
+	    $(if $(START),--start "$(START)") $(if $(END),--end "$(END)") \
+	    --suffix="$(TRIM_SUFFIX)"
 
 .PHONY: transcribe
 transcribe:

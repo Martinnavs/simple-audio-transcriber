@@ -86,6 +86,7 @@ decision there without reading its rationale first.
 ```
 uv sync                          # install deps into .venv (Python 3.12 via pyenv)
 make downsample INPUT=video.mp4  # optional: shrink a large screen-recording before extraction
+make trim INPUT=video.mp4 START=27:00 END=1:30:00  # optional: stream-copy trim to [START, END]
 make extract INPUT=video.mp4     # ffmpeg stream-copy -> <video>.mka (also takes .mkv, etc.)
 make transcribe AUDIO=audio.mka  # audio -> transcript only
 make video-to-transcript VIDEO=video.mp4   # extract + transcribe chained, local CPU/dev path

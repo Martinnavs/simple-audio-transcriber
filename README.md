@@ -26,8 +26,9 @@ system), not assumed.
 ```bash
 make sync                            # pyenv install the pinned Python version, then uv sync into .venv
 
-# Optional: shrink a large source video before doing anything else
+# Optional: shrink or trim a source video before doing anything else
 make downsample INPUT=lecture.mp4    # -> lecture-small.mp4, re-encoded (video + audio kept)
+make trim INPUT=lecture.mp4 START=27:00 END=1:30:00  # -> lecture-trimmed.mp4, stream-copied
 
 # Stage 1: extract audio from a video (any ffmpeg-readable container)
 make extract INPUT=lecture.mp4       # -> lecture.mka
@@ -62,6 +63,19 @@ source has more motion or needs a different size/quality tradeoff.
 ```bash
 make downsample INPUT=lecture.mp4                  # -> lecture-small.mp4
 make downsample INPUT=lecture.mp4 OUTPUT=out.mp4    # explicit output path
+```
+
+### Trimming videos
+
+`make trim` clips a video (or audio file) to a `[START, END]` timestamp range using `ffmpeg`
+stream copy — no re-encode, so it's near-instant and preserves codecs/container. Because it
+stream-copies, `START` snaps to the nearest preceding keyframe (MP4 uses an edit list to hide the
+pre-roll). Provide `START`, `END`, or both.
+
+```bash
+make trim INPUT=lecture.mp4 START=27:00 END=1:30:00                     # -> lecture-trimmed.mp4
+make trim INPUT=lecture.mp4 START=27:00 END=1:30:00 TRIM_SUFFIX=-small  # -> lecture-small.mp4
+make trim INPUT=lecture.mp4 START=27:00 OUTPUT=out.mp4                  # explicit output path
 ```
 
 ### Transcribing bilingual/code-switched audio
@@ -119,6 +133,8 @@ make demo TEXT="whatever you want it to say"
 - **Video downsampling** — `make downsample` shrinks large screen-recorded source videos
   (re-encode, not stream-copy) before extraction/transcription; see "Shrinking large source
   videos" above.
+- **Video trimming** — `make trim` clips a video or audio file to a `[START, END]` range via
+  stream copy (no re-encode); see "Trimming videos" above.
 - **Backend-agnostic transcription CLI** — `--backend` dispatches through a factory; adding a new
   transcription engine doesn't require touching the CLI, extraction, or formatting code. See
   [`design/adding-a-backend.md`](design/adding-a-backend.md).
